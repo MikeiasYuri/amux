@@ -113,10 +113,11 @@ describe("active-file root identity", () => {
 
   it("deduplicates Windows-style backslash paths against git dirty paths without merging distinct files", () => {
     vi.useFakeTimers();
-    const origRelative = path.relative;
+    const sepDescriptor = Object.getOwnPropertyDescriptor(path, "sep")!;
     const relSpy = vi.spyOn(path, "relative").mockImplementation((from, to) =>
-      origRelative(from, to).replace(/\//g, "\\"),
+      path.posix.relative(from, to).replace(/\//g, "\\"),
     );
+    Object.defineProperty(path, "sep", { ...sepDescriptor, value: "\\" });
     try {
       vi.setSystemTime(new Date(ts(9)));
       const result = compact([A], [
@@ -130,6 +131,31 @@ describe("active-file root identity", () => {
         { path: "docs/readme.md", intent: "未提交改动（git）", lastTouchedBy: "git", ts: new Date(ts(9)).toISOString() },
       ]);
     } finally {
+      Object.defineProperty(path, "sep", sepDescriptor);
+      relSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps literal-backslash filenames distinct from slash paths on POSIX", () => {
+    vi.useFakeTimers();
+    const sepDescriptor = Object.getOwnPropertyDescriptor(path, "sep")!;
+    const relSpy = vi.spyOn(path, "relative").mockImplementation((from, to) =>
+      path.posix.relative(from, to),
+    );
+    Object.defineProperty(path, "sep", { ...sepDescriptor, value: "/" });
+    try {
+      vi.setSystemTime(new Date(ts(9)));
+      const result = compact([A], [
+        user(1, "codex", "Edit literal backslash file"),
+        change(2, "codex", A + "/src\\config.ts"),
+      ], ["src/config.ts", "src\\config.ts"]);
+      expect(result.activeFiles).toEqual([
+        { path: "src\\config.ts", intent: "Edit literal backslash file", lastTouchedBy: "codex", ts: ts(2) },
+        { path: "src/config.ts", intent: "未提交改动（git）", lastTouchedBy: "git", ts: new Date(ts(9)).toISOString() },
+      ]);
+    } finally {
+      Object.defineProperty(path, "sep", sepDescriptor);
       relSpy.mockRestore();
       vi.useRealTimers();
     }
